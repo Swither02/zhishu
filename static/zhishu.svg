@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <title>知枢</title>
+  <rect width="96" height="96" rx="23" fill="#14614d"/>
+  <path d="M24 24Q36 26 44 36V63Q36 55 24 53Z" fill="#fdf6db"/>
+  <path d="M72 24Q60 26 52 36V63Q60 55 72 53Z" fill="#a6ddbe"/>
+  <path d="M15 36V62Q33 62 48 74Q63 62 81 62V36" stroke="#fff9e7" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+  <circle cx="48" cy="21.5" r="7.5" fill="#ffcc69"/>
+</svg>

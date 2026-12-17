@@ -1,0 +1,201 @@
+"""Separate upload-only HTTPS endpoint for a home network."""
+import hashlib
+import io
+import json
+import secrets
+import socket
+import threading
+import time
+from datetime import datetime, UTC, timedelta
+from ipaddress import ip_address, ip_network
+
+import psutil
+import qrcode
+from flask import Flask, request, abort, send_file, jsonify
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cheroot.wsgi import Server
+from cheroot.ssl.builtin import BuiltinSSLAdapter
+from zeroconf import ServiceInfo, Zeroconf, IPVersion
+
+NETS=[ip_network(n) for n in ('192.168.0.0/16','10.0.0.0/8','172.16.0.0/12')]
+
+def local_ips():
+    addrs=[]
+    for name,entries in psutil.net_if_addrs().items():
+        for e in entries:
+            if e.family==socket.AF_INET and any(ip_address(e.address) in n for n in NETS):
+                addrs.append((0 if name.lower() in ('wlan','wi-fi','ethernet','以太网') else 1,e.address))
+    return [i for _,i in sorted(addrs)]
+
+def png(img):
+    out=io.BytesIO()
+    img.save(out,'PNG')
+    out.seek(0)
+    return send_file(out,mimetype='image/png')
+
+def certs(folder, ips):
+    meta=folder/'phone.json'
+    if meta.exists():
+        return json.loads(meta.read_text())
+    name='zhishu-'+secrets.token_hex(3)+'.local'
+    now=datetime.now(UTC)
+    end=now+timedelta(days=730)
+    root_key=ec.generate_private_key(ec.SECP256R1())
+    key=ec.generate_private_key(ec.SECP256R1())
+    def cn(s):
+        return x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME,s)])
+    issuer=cn('Zhishu Offline '+name.split('-')[1])
+    def builder(subject,k,ca):
+        return (x509.CertificateBuilder().subject_name(subject).issuer_name(issuer)
+            .serial_number(x509.random_serial_number()).public_key(k.public_key())
+            .not_valid_before(now-timedelta(days=1)).not_valid_after(end)
+            .add_extension(x509.BasicConstraints(ca=ca,path_length=0 if ca else None),True)
+            .add_extension(x509.KeyUsage(True,False,False,False,False,ca,ca,False,False),True)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(k.public_key()),False))
+    root=builder(issuer,root_key,True).sign(root_key,hashes.SHA256())
+    leaf=(builder(cn(name),key,False)
+         .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(root_key.public_key()),False)
+         .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]+[x509.IPAddress(ip_address(i)) for i in ips]),False)
+         .add_extension(x509.ExtendedKeyUsage([x509.ExtendedKeyUsageOID.SERVER_AUTH]),False)
+         .sign(root_key,hashes.SHA256()))
+    # Discard the signing key. Only the site key and public certificates are persisted.
+    (folder/'site.key').write_bytes(key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+    (folder/'site.pem').write_bytes(leaf.public_bytes(serialization.Encoding.PEM))
+    (folder/'phone.cer').write_bytes(root.public_bytes(serialization.Encoding.DER))
+    settings=dict(name=name,ips=ips,expires=str(end.date()),fingerprint=root.fingerprint(hashes.SHA256()).hex(':').upper())
+    meta.write_text(json.dumps(settings))
+    return settings
+
+class Receiver:
+    def __init__(self,folder,save):
+        self.folder=folder
+        self.save=save
+        self.lock=threading.RLock()
+        self.servers=[]
+        self.zc=None
+        self.until=0
+        self.error=''
+        self.token_file=folder/'paired'
+        self.ips=[]
+
+    def enable(self):
+        with self.lock:
+            ips=local_ips()
+            if self.servers and ips==self.ips:
+                return
+            self.stop()
+            if not ips:
+                self.error='请先连接家庭 Wi-Fi 或热点，再重新开启。'
+                return
+            self.ips=ips
+            self.meta=certs(self.folder,ips)
+            self.error=''
+            self.download=secrets.token_urlsafe(18)
+            app=Flask('receiver',static_folder=None)
+            app.config['MAX_CONTENT_LENGTH']=32*1024*1024
+            def address_ok():
+                return any(ip_address(request.remote_addr) in net for net in NETS)
+            @app.before_request
+            def check():
+                if not address_ok() or request.host.split(':')[0] not in [self.meta['name'],*self.meta['ips']]:
+                    abort(403)
+                if request.method=='POST' and request.headers.get('Origin')!='https://'+request.host:
+                    abort(403)
+            @app.after_request
+            def secure(r):
+                r.headers['Content-Security-Policy']="default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'"
+                r.headers['X-Content-Type-Options']='nosniff'
+                r.headers['Cache-Control']='no-cache'
+                return r
+            @app.get('/')
+            @app.get('/<file>')
+            def index(file='phone.html'):
+                if file=='icon.png':
+                    file='zhishu-192.png'
+                if file in ('zhishu-180.png','zhishu-192.png','zhishu-512.png'):
+                    return send_file(self.folder.parent/'static'/file,mimetype='image/png')
+                if file not in ('phone.html','phone.js','phone.css','sw.js','app.webmanifest'):
+                    abort(404)
+                types={'js':'text/javascript','css':'text/css','webmanifest':'application/manifest+json','html':'text/html'}
+                return send_file(self.folder.parent/'static'/file,mimetype=types[file.rsplit('.',1)[-1]])
+            @app.post('/pair')
+            def pair():
+                with self.lock:
+                    if time.time()>self.until or self.tries<=0:
+                        abort(403)
+                    self.tries-=1
+                    if not secrets.compare_digest(request.form.get('code','').encode(), self.code.encode()):
+                        abort(403)
+                    self.until=0
+                    token=secrets.token_urlsafe(32)
+                    self.token_file.write_text(hashlib.sha256(token.encode()).hexdigest())
+                    return jsonify(token=token)
+            @app.post('/upload')
+            def upload():
+                digest=hashlib.sha256(request.headers.get('X-Phone','').encode()).hexdigest()
+                if not self.token_file.exists() or not secrets.compare_digest(self.token_file.read_text(),digest):
+                    abort(401)
+                try:
+                    return jsonify(id=self.save(True))
+                except ValueError as e:
+                    return jsonify(error=str(e)),400
+            ca=Flask('public_cert',static_folder=None)
+            @ca.get('/'+self.download+'/zhishu.cer')
+            def download():
+                if time.time()>self.until or not address_ok():
+                    abort(404)
+                return send_file(self.folder/'phone.cer',mimetype='application/x-x509-ca-cert')
+            try:
+                for port,site in [(8743,app),(8744,ca)]:
+                    srv=Server(('0.0.0.0',port),site,numthreads=4,timeout=15)
+                    srv.max_request_body_size=32*1024*1024
+                    if port==8743:
+                        srv.ssl_adapter=BuiltinSSLAdapter(str(self.folder/'site.pem'),str(self.folder/'site.key'))
+                    srv.prepare()
+                    self.servers.append(srv)
+                    threading.Thread(target=srv.serve,daemon=True).start()
+            except OSError:
+                self.stop()
+                self.error='手机服务启动失败，请检查 8743 和 8744 端口。'
+                return
+            try:
+                self.zc=Zeroconf(interfaces=[ips[0]],ip_version=IPVersion.V4Only)
+                self.zc.register_service(ServiceInfo('_https._tcp.local.',self.meta['name'][:-6]+'._https._tcp.local.',
+                    addresses=[socket.inet_aton(ips[0])],port=8743,server=self.meta['name']+'.'))
+            except Exception:
+                self.error='无法广播本地域名，请用备用地址。'
+
+    def stop(self):
+        with self.lock:
+            if self.zc:
+                self.zc.close()
+                self.zc=None
+            for srv in self.servers:
+                srv.stop()
+            self.servers.clear()
+            self.until=0
+
+    def info(self,refresh=False):
+        with self.lock:
+            out=dict(active=bool(self.servers),error=self.error,paired=self.token_file.exists())
+            if self.servers:
+                if refresh:
+                    self.until=time.time()+600
+                    self.code=f'{secrets.randbelow(100000000):08}'
+                    self.tries=10
+                out.update(self.meta,ip=self.ips[0],code=self.code if time.time()<self.until else '',
+                           issuer='Shiye Offline' if self.meta['name'].startswith('shiye-') else 'Zhishu Offline',
+                           backup=self.ips[0] in self.meta['ips'])
+            return out
+
+    def qr(self,kind):
+        if not self.servers:
+            abort(404)
+        url={'cert':f'http://{self.ips[0]}:8744/{self.download}/zhishu.cer',
+             'site':f'https://{self.meta["name"]}:8743/',
+             'ip':f'https://{self.ips[0]}:8743/'}.get(kind)
+        if not url:
+            abort(404)
+        return png(qrcode.make(url,box_size=6,border=3))

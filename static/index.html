@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>知枢 · 个人外置大脑</title>
+<link rel="icon" href="/static/zhishu.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/knowledge.css"><script defer src="/static/desk.js"></script><script defer src="/static/knowledge.js"></script></head><body>
+<aside>
+<div class="logo"><img width="41" height="41" src="/static/zhishu.svg" alt=""><div>知枢<small>个人外置大脑</small></div></div>
+<nav>
+<button data-view="all"><i data-icon="shelf"></i>全部收藏<b id="total">0</b></button>
+<button data-view="star"><i data-icon="star"></i>星标收藏<b id="stars">0</b></button>
+<button data-view="ask"><i data-icon="chat"></i>知识问答</button>
+<button data-view="report"><i data-icon="spark"></i>AI 回顾</button>
+</nav>
+<section class="taglist"><small>我的标签</small><div id="tags"></div></section>
+<div class="bottom">
+<button data-act="phone"><i data-icon="phone"></i>手机采集<i data-icon="qr"></i></button>
+<button data-act="settings"><i data-icon="settings"></i>偏好设置</button>
+</div></aside>
+<main><header>
+<label class="search"><i data-icon="search"></i><input id="query" placeholder="搜索标题、正文、标签…" type="search"><kbd>/</kbd></label>
+<div class="flex"><button class="ghost" data-act="phone"><i data-icon="phone"></i>连接手机</button>
+<button class="primary" data-act="add"><i data-icon="plus"></i>添加收藏</button></div>
+</header>
+<div class="content">
+<div class="headline"><h1 id="heading">全部收藏</h1><span id="amount"></span></div>
+<div id="filters">
+<div class="tabs"><button class="chosen" data-kind="">全部</button><button data-kind="link">链接</button><button data-kind="image">图片</button><button data-kind="note">笔记</button></div>
+<button id="sort" data-act="sort"><i data-icon="sort"></i><span>最新添加</span></button>
+</div>
+<div id="library"></div>
+<section id="consult" hidden>
+ <div class="ask-panel">
+  <div class="between"><strong><i data-icon="chat"></i>问我的知识库</strong><button type="button" id="newAsk">新问题</button></div>
+  <form id="askForm">
+   <div id="scope" hidden></div>
+   <textarea id="question" name="question" rows="3" maxlength="400" aria-label="向知识库提问" placeholder="用自己的话描述，试试「电脑突然断电，上次是怎么解决的？」" required></textarea>
+   <div class="between"><small id="askHint"></small><div class="flex">
+    <button class="ghost" value="search"><i data-icon="search"></i>本地查找</button>
+    <button class="primary" value="ask"><i data-icon="spark"></i>问 AI</button>
+   </div></div>
+  </form>
+  <p>本地查找不联网。问 AI 会把问题和最多 6 条匹配收藏的标题、日期、摘录发给 DeepSeek，可能产生费用。标为「仅本地」的收藏不会发送。</p>
+ </div>
+ <div id="askStatus" role="status"></div>
+ <div id="results"></div>
+</section>
+</div></main>
+<dialog id="modal"><div class="dialogTitle"><h2 id="dialogTitle"></h2><button data-act="close" aria-label="关闭"><i data-icon="close"></i></button></div><div id="dialogBody"></div></dialog>
+<div id="toast" role="status"></div></body></html>
