@@ -303,9 +303,8 @@ def phone(action):
         receiver.stop()
     elif action in ('on','pair'):
         receiver.enable()
-    elif action=='forget':
-        receiver.token_file.unlink(missing_ok=True)
-        receiver.until=0
+    elif action in ('forget','forget-iphone','forget-android'):
+        receiver.forget(action.partition('-')[2] or None)
     else:
         abort(404)
     with db() as c:

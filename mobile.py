@@ -77,8 +77,16 @@ class Receiver:
         self.zc=None
         self.until=0
         self.error=''
-        self.token_file=folder/'paired'
+        # Preserve tokens issued before Android pairing was introduced.
+        self.tokens={'iphone':folder/'paired','android':folder/'paired-android'}
         self.ips=[]
+
+    def forget(self,platform=None):
+        with self.lock:
+            for name,path in self.tokens.items():
+                if platform is None or name==platform:
+                    path.unlink(missing_ok=True)
+            self.until=0
 
     def enable(self):
         with self.lock:
@@ -116,7 +124,7 @@ class Receiver:
                     file='zhishu-192.png'
                 if file in ('zhishu-180.png','zhishu-192.png','zhishu-512.png'):
                     return send_file(self.folder.parent/'static'/file,mimetype='image/png')
-                if file not in ('phone.html','phone.js','phone.css','sw.js','app.webmanifest'):
+                if file not in ('phone.html','phone.js','phone.css','queue.js','sw.js','app.webmanifest'):
                     abort(404)
                 types={'js':'text/javascript','css':'text/css','webmanifest':'application/manifest+json','html':'text/html'}
                 return send_file(self.folder.parent/'static'/file,mimetype=types[file.rsplit('.',1)[-1]])
@@ -128,15 +136,20 @@ class Receiver:
                     self.tries-=1
                     if not secrets.compare_digest(request.form.get('code','').encode(), self.code.encode()):
                         abort(403)
+                    platform=request.form.get('platform','iphone')
+                    if platform not in self.tokens:
+                        abort(400)
                     self.until=0
                     token=secrets.token_urlsafe(32)
-                    self.token_file.write_text(hashlib.sha256(token.encode()).hexdigest())
+                    self.tokens[platform].write_text(hashlib.sha256(token.encode()).hexdigest())
                     return jsonify(token=token)
             @app.post('/upload')
             def upload():
                 digest=hashlib.sha256(request.headers.get('X-Phone','').encode()).hexdigest()
-                if not self.token_file.exists() or not secrets.compare_digest(self.token_file.read_text(),digest):
-                    abort(401)
+                with self.lock:
+                    if not any(path.exists() and secrets.compare_digest(path.read_text(),digest)
+                               for path in self.tokens.values()):
+                        abort(401)
                 try:
                     return jsonify(id=self.save(True))
                 except ValueError as e:
@@ -179,7 +192,8 @@ class Receiver:
 
     def info(self,refresh=False):
         with self.lock:
-            out=dict(active=bool(self.servers),error=self.error,paired=self.token_file.exists())
+            devices=[name for name,path in self.tokens.items() if path.exists()]
+            out=dict(active=bool(self.servers),error=self.error,paired=bool(devices),devices=devices)
             if self.servers:
                 if refresh:
                     self.until=time.time()+600

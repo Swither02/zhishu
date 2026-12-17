@@ -13,6 +13,14 @@ label,#sync{background:#e6efe7;color:#176451}button:disabled{opacity:.55}
 #feedback{font-size:14px;color:#936324;min-height:20px;line-height:1.6}
 article{padding:16px 0;border-bottom:1px solid #e4e8df;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
 article button{background:transparent;color:#886455;font-weight:400;padding:8px}
-article span{flex:1;min-width:0}article button:first-of-type:not(:last-child){color:#176451}
+article .preview{flex:1;min-width:0;white-space:pre-line}article button:first-of-type:not(:last-child){color:#176451}
+article .local{font-size:13px;padding:8px 0 2px}
+#install{background:#e6efe7;color:#176451;padding:9px 13px;margin-top:14px}
+#android{margin:0 0 15px;background:#e7efe6;padding:12px 14px}
+#android p:last-child{margin-bottom:0}
+#feedback.success{color:#176451}
+#feedback:empty{min-height:3px}
+summary{cursor:pointer}
+@media(max-width:360px){main{padding-left:12px;padding-right:12px}button,label{padding:12px}article{gap:3px}}
 details{margin:26px 0 14px;padding:16px;background:#f0f1eb;border-radius:12px;font-size:14px}
 details input{border-radius:9px;padding:8px;margin:0;font-size:16px}footer,p{font-size:13px;color:#708177;line-height:1.8}

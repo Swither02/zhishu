@@ -28,7 +28,11 @@ async function api(path,body){
 }
 async function refresh(){
   const result=await api('data');
-  if(JSON.stringify(result)!==JSON.stringify(data)){data=result;render()}
+  if(JSON.stringify(result)!==JSON.stringify(data)){
+    const phoneChanged=JSON.stringify(data?.phone)!==JSON.stringify(result.phone);
+    data=result;render();
+    if(phoneChanged&&$('modal').open&&$('dialogBody').querySelector('.platforms'))phone(data.phone);
+  }
 }
 function modal(title,body){
   $('dialogTitle').textContent=title;$('dialogBody').innerHTML=body;
@@ -133,18 +137,26 @@ function settings(){
  <hr><div class="between"><p>退出后，手机同步与定时回顾将暂停。</p>${btn('退出知枢','exit','danger')}</div>`);
  $('schedule').cadence.value=s.cadence;$('schedule').hour.value=s.hour
 }
+let phoneOS='iphone';
 function phone(p){
- modal('手机采集',`<p>${p.active?'局域网接收已开启 · '+p.ip:'手机和电脑先连接同一可信 Wi-Fi。开启后仅允许配对的手机上传，手机无法浏览电脑资料。'}</p><p class="error">${esc(p.error)}</p>`+
+ const android=phoneOS==='android',name=android?'安卓':'iPhone',paired=p.devices?.includes(phoneOS);
+ const verify=android?'在设置搜索「安装证书」，选「CA 证书」。扫码下载后先核对下方指纹。无法核对时，只能用 USB 从自己电脑复制 data/phone.cer 安装。':
+   '用 iPhone 相机扫码，在 Safari 下载。进入「设置 → 已下载描述文件」，核对指纹后安装。再到「通用 → 关于本机 → 证书信任设置」信任 '+esc(p.issuer||'Zhishu Offline')+'。';
+ const install=android?'扫码用 Chrome 打开，点菜单 → 添加到主屏幕 → 安装。从图标打开，等到显示「可离线使用」。':
+   '扫码用 Safari 打开，点分享 → 添加到主屏幕。从图标打开，等到显示「可离线使用」。';
+ modal('手机采集',`<div class="tabs platforms" aria-label="手机系统">${['iphone','android'].map(os=>
+   `<button data-platform="${os}" aria-pressed="${os===phoneOS}" class="${os===phoneOS?'chosen':''}">${os==='iphone'?'iPhone':'安卓'}${p.devices?.includes(os)?' · 已配对':''}</button>`).join('')}</div>
+ <p>${p.active?'局域网接收已开启 · '+p.ip:'手机和电脑先连接同一可信 Wi-Fi。开启后仅允许配对的手机上传，手机无法浏览电脑资料。'}</p><p class="error">${esc(p.error)}</p>`+
  (!p.active?`<div class="row">${btn('开启局域网接收','on','primary')}</div>`:
- `<p>${p.paired?'已有手机配对。重新配对会替换原设备。':'尚未配对。'}</p>
+ `<p>${paired?name+' 已配对。重新配对只会替换同系统的设备。':'可同时连接一台安卓和一台 iPhone，每台手机使用独立配对码。'}</p>
  ${p.code?`<div class="pairgrid"><img src="/api/qr/cert" alt="证书二维码"><div><h3>1　安装本机证书</h3>
- <p>用 iPhone 相机扫码，在 Safari 下载。进入「设置 → 已下载描述文件」，核对下方 SHA-256 指纹后安装。再到「通用 → 关于本机 → 证书信任设置」开启对 ${esc(p.issuer||"Zhishu Offline")} 的信任。</p></div></div>
- <details><summary>核对证书指纹 · 有效至 ${p.expires}</summary><small>${p.fingerprint}</small></details>
- <div class="pairgrid"><img id="siteQR" src="/api/qr/site" alt="手机采集二维码"><div><h3>2　添加到主屏幕</h3>
- <p>扫码用 Safari 打开，点分享 → 添加到主屏幕。从主屏幕打开，等待显示「可离线使用」。</p><small id="addr">https://${p.name}:8743/</small>
+ <p>${verify}</p></div></div>
+ <details><summary>核对 SHA-256 指纹 · 有效至 ${p.expires}</summary><small>${p.fingerprint}</small></details>
+ <div class="pairgrid"><img id="siteQR" src="/api/qr/site" alt="手机采集二维码"><div><h3>2　${android?'安装知枢':'添加到主屏幕'}</h3>
+ <p>${install}</p><small id="addr">https://${p.name}:8743/</small>
  ${p.backup?'<p><a data-act="backupQR">域名打不开？切换到 IP 地址</a></p>':''}</div></div>
- <h3>3　从主屏幕打开，输入配对码</h3><div class="code">${p.code}</div><p>10 分钟内有效，仅限一次。外出时先存到手机，回家后在手机点「同步到电脑」。</p>`:''}
- <div class="row">${btn('关闭接收','off','danger')}${p.paired?btn('解除配对','forget'):''}${btn(p.code?'刷新配对码':'显示配对步骤','pair','primary')}</div>`))
+ <h3>3　从主屏幕打开，输入配对码</h3><div class="code">${p.code}</div><p>10 分钟内有效，仅限一次。${android?'安装后试试「分享 → 知枢」。若只有快捷方式，请粘贴链接或手动选图。':'外出时先存到手机。'}回家后在手机点「同步到电脑」。</p>`:''}
+ <div class="row phone-actions">${btn('关闭接收','off','danger')}${paired?btn('解除'+name+'配对','forget-'+phoneOS):''}${btn(p.code?'刷新配对码':'显示配对步骤','pair','primary')}</div>`))
 }
 function reset(){tag='';kind='';$('query').value=''}
 document.addEventListener('click',async e=>{
@@ -168,8 +180,10 @@ document.addEventListener('click',async e=>{
     await api('exit',{});$('modal').close();document.body.innerHTML='<div class="empty"><h2>知枢已退出</h2><p>可以关闭此页面了。下次双击「启动知枢」重新打开。</p></div>';
   }
   if(a==='phone')phone(data.phone);
+  if(d.platform){phoneOS=d.platform;phone(data.phone)}
   if(a==='backupQR'){$('siteQR').src='/api/qr/ip';$('addr').textContent='https://'+data.phone.ip+':8743/';target.textContent='请固定电脑 IP，避免更换地址'}
-  if(['on','off','pair','forget'].includes(a)){
+  if(['on','off','pair','forget-android','forget-iphone'].includes(a)){
+    if(a.startsWith('forget-')&&!confirm('解除该手机的上传权限？手机中未同步的内容会保留。'))return;
     target.disabled=true;
     try{phone(await api('phone/'+a,{}));await refresh()}finally{target.disabled=false}
   }

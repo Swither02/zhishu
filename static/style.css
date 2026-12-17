@@ -51,6 +51,9 @@ dialog .row{justify-content:flex-end;margin-top:22px}dialog p, .intro p{font-siz
 .danger,.error{color:#ab5133}.detail{white-space:pre-wrap;line-height:1.95;margin:16px 0;overflow-wrap:anywhere}
 .full{width:100%;border-radius:10px;margin:8px 0}dialog hr{border:0;border-bottom:1px solid var(--border);margin:19px 0}
 .pairgrid{display:grid;grid-template-columns:130px 1fr;align-items:center;gap:14px;margin:15px 0}
+.platforms{margin-bottom:12px;padding:4px;background:#f6f7f4;border-radius:12px}
+.platforms button{flex:1;padding:8px}
+.phone-actions{flex-wrap:wrap}
 .pairgrid img{width:130px}.code{letter-spacing:3px;color:var(--green);font-size:22px;font-weight:bold}
 #toast{position:fixed;bottom:6%;left:50%;transform:translateX(-50%);background:#1e3d31;color:white;border-radius:10px;padding:12px 18px;visibility:hidden;z-index:4}
 #toast.show{visibility:visible}.hidden{display:none!important}

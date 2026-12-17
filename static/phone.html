@@ -3,9 +3,12 @@
 <meta name="theme-color" content="#f8f8f3"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="知枢">
 <link rel="apple-touch-icon" sizes="180x180" href="/zhishu-180.png"><link rel="icon" href="/zhishu-192.png"><link rel="manifest" href="/app.webmanifest">
-<title>知枢 · 手机采集</title><link rel="stylesheet" href="/phone.css"><script defer src="/phone.js"></script></head>
+<title>知枢 · 手机采集</title><link rel="stylesheet" href="/phone.css"><script defer src="/queue.js"></script><script defer src="/phone.js"></script></head>
 <body><main><header><div class="brand"><img src="/zhishu-192.png" width="36" height="36" alt="">知枢</div><span id="offline">正在准备离线使用…</span></header>
-<h1>随手收藏</h1>
+<div class="bar"><h1>随手收藏</h1><button hidden id="install">安装知枢</button></div>
+<details id="android" hidden><summary>如何从安卓分享菜单收藏？</summary>
+<p>在 Chrome 菜单选择「添加到主屏幕 → 安装」。从应用图标打开知枢，等到显示「可离线使用」，再从浏览器或相册选择「分享 → 知枢」。</p>
+<p>分享会先存到手机，默认仅本地。回家后手动同步。若只有快捷方式或分享列表中没有知枢，可在下方粘贴链接或选择图片。</p></details>
 <form id="capture">
 <textarea name="note" rows="5" placeholder="粘贴知乎、公众号链接或写下想法…" maxlength="60000"></textarea>
 <input type="text" name="tags" maxlength="160" placeholder="# 标签，用空格分隔">
@@ -16,7 +19,7 @@
 <section><div class="bar"><h2>待同步 <span id="count">0</span></h2><button id="sync">同步到电脑</button></div>
 <div id="queue"></div></section>
 <details id="pair"><summary id="summary">配对电脑</summary>
-<p>在电脑「手机采集」里生成配对码。请先添加到主屏幕，再从主屏幕打开并配对。</p>
+<p id="pairHelp">在电脑「手机采集」里生成配对码。请先添加到主屏幕，再从主屏幕打开并配对。</p>
 <form id="pairform"><input name="code" inputmode="numeric" maxlength="8" placeholder="8 位配对码" required><button>配对</button></form></details>
 <footer>外出时可离线保存。回家后让两台设备接入同一网络，打开知枢，再点同步。同步成功的内容会从待同步列表移除。请勿在同步前清理网站数据或删除应用。</footer>
 </main></body></html>

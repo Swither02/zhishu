@@ -7,6 +7,101 @@ from datetime import datetime,timedelta
 import sqlite3
 import requests
 
+def android_share(p,pin,desktop,origin,session,manifest,image,app,ios_token,ios_row):
+    """Exercise the manifest's real multipart navigation with a mobile Chromium profile."""
+    target=manifest['share_target']
+    assert target['method']=='POST' and target['enctype']=='multipart/form-data'
+    assert target['params']['files'][0]['accept']==['image/*']
+    desktop.locator('header [data-act=phone]').click()
+    desktop.locator('[data-platform=android]').click()
+    desktop.locator('[data-act=pair]').click()
+    desktop.locator('.code').wait_for()
+    assert 'Chrome' in desktop.locator('#dialogBody').inner_text()
+    code=desktop.locator('.code').inner_text()
+    device=dict(p.devices['Pixel 7'])
+    device.pop('default_browser_type',None)
+    device['device_scale_factor']=1
+    ctx=p.chromium.launch_persistent_context(image.parent/'android-profile',channel='chrome',
+        headless=True,args=['--no-proxy-server','--ignore-certificate-errors-spki-list='+pin],**device)
+    page=ctx.new_page()
+    page.set_default_timeout(10000)
+    errors=[]
+    page.on('pageerror',lambda e:errors.append(str(e)))
+    page.goto(origin)
+    page.locator('#offline').filter(has_text='可离线使用').wait_for()
+    cdp=ctx.new_cdp_session(page)
+    manifest_errors=cdp.send('Page.getAppManifest')['errors']
+    assert not manifest_errors,manifest_errors
+    install=cdp.send('Page.getInstallabilityErrors')['installabilityErrors']
+    assert not install,install
+    print('PASS Chromium manifest and installability check')
+    assert page.locator('#android').is_visible()
+    page.locator('[name=code]').fill(code)
+    page.locator('#pairform button').click()
+    page.get_by_text('配对成功',exact=False).wait_for()
+    tok=page.evaluate('localStorage.phone')
+    assert set(app.receiver.info()['devices'])=={'iphone','android'}
+    assert session.post(origin+'/pair',data={'code':code},headers={'Origin':origin},timeout=5).status_code==403
+    def share(fields,files=()):
+        page.evaluate("""({target,fields})=>{
+          const form=document.createElement('form');
+          form.method=target.method;form.action=target.action;form.enctype=target.enctype;
+          for(const [key,value] of Object.entries(fields)){
+            const el=document.createElement('input');el.name=target.params[key];el.value=value;form.append(el);
+          }
+          const file=document.createElement('input');file.type='file';file.multiple=true;
+          file.name=target.params.files[0].name;file.id='sharedFiles';form.append(file);
+          document.body.append(form);
+        }""",dict(target=target,fields=fields))
+        if files:
+            page.locator('#sharedFiles').set_input_files(list(files))
+        with page.expect_navigation(wait_until='load'):
+            page.evaluate('document.forms[document.forms.length-1].submit()')
+        assert page.url==origin+'/',page.url
+    ctx.set_offline(True)
+    page.reload()
+    url='https://example.org/garden'
+    share(dict(title='阳台笔记',text='番茄种植 '+url,url=url))
+    page.get_by_text('分享已存到手机',exact=False).wait_for()
+    assert page.locator('article').inner_text().count(url)==1
+    page.locator('article input').uncheck()
+    page.wait_for_function("async()=>!(await phoneQueue.list())[0].private")
+    share(dict(text='旅行清单'))
+    share({},[image,image])
+    page.close()
+    page=ctx.new_page()
+    page.set_default_timeout(10000)
+    page.on('pageerror',lambda e:errors.append(str(e)))
+    page.goto(origin)
+    page.locator('article').nth(2).wait_for()
+    assert '2 张图片' in page.locator('article').first.inner_text()
+    assert page.locator('article input:checked').count()==2
+    assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth")
+    page.screenshot(path='.test-android.png',full_page=True)
+    share({},[image]*7)
+    page.get_by_text('分享未保存',exact=False).wait_for()
+    assert page.locator('article').count()==3
+    with app.db() as c:
+        assert c.execute('SELECT COUNT(*) FROM items').fetchone()[0]==2
+    ctx.set_offline(False)
+    page.locator('#sync').click()
+    page.get_by_text('已同步 3 条',exact=False).wait_for()
+    with app.db() as c:
+        rows=c.execute('SELECT url,private,images,note FROM items WHERE id>2').fetchall()
+        assert len(rows)==3
+        assert any(row['url']==url and not row['private'] and '阳台笔记' in row['note'] for row in rows)
+        assert any(row['note']=='旅行清单' and row['private'] for row in rows)
+        assert any(row['images']==2 and row['private'] for row in rows)
+    desktop.on('dialog',lambda dialog:dialog.accept())
+    desktop.locator('[data-act=forget-android]').click()
+    desktop.locator('[data-act=forget-android]').wait_for(state='hidden')
+    for key,expected in ((tok,401),(ios_token,200)):
+        assert session.post(origin+'/upload',data=dict(uid=ios_row['uid']),
+                            headers={'Origin':origin,'X-Phone':key},timeout=5).status_code==expected
+    assert not errors,errors
+    ctx.close()
+    print('PASS Android share target offline text/link/multiple images, limits, privacy and independent pairing')
+
 def main():
     with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent,prefix='.test-') as folder:
         os.environ['SHIYE_DATA']=folder
@@ -84,13 +179,13 @@ def main():
                 pin=base64.b64encode(hashlib.sha256(key).digest()).decode()
                 mobile_browser=p.chromium.launch(channel='chrome',headless=True,args=[
                     '--no-proxy-server','--ignore-certificate-errors-spki-list='+pin])
-                ctx=mobile_browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
+                ctx=mobile_browser.new_context(**{**p.devices['iPhone 13'],'default_browser_type':'chromium'})
                 m=ctx.new_page()
                 m.on('pageerror',lambda e:errors.append(str(e)))
                 m.on('console',lambda msg:print('phone console',msg.text[:180],flush=True) if msg.type=='error' else None)
                 m.set_default_timeout(12000)
                 m.goto(origin)
-                m.get_by_text('可离线使用',exact=False).wait_for()
+                m.locator('#offline').filter(has_text='可离线使用').wait_for()
                 assert m.locator('.brand').inner_text().strip()=='知枢'
                 manifest=session.get(origin+'/app.webmanifest',timeout=5).json()
                 assert manifest['short_name']=='知枢'
@@ -153,11 +248,14 @@ def main():
                 assert copy.execute('select count(*) from photos').fetchone()[0]==1
                 copy.close()
                 print('PASS simulated AI, scheduling, SQLite backup',flush=True)
+                android_share(p,pin,d,origin,session,manifest,image,app,tok,row)
+                assert not errors,errors
                 mobile_browser.close()
                 b.close()
         finally:
-            app.indexer.shutdown()
             app.receiver.stop()
+            app.pool.shutdown()
+            app.indexer.shutdown()
             server.close()
 
 if __name__=='__main__':
