@@ -59,3 +59,17 @@ dialog .row{justify-content:flex-end;margin-top:22px}dialog p, .intro p{font-siz
 #toast.show{visibility:visible}.hidden{display:none!important}
 @media(max-width:910px){aside{width:190px;padding:25px 10px}main{margin-left:190px}.search{width:42%}.flex{gap:6px}.ghost,.primary{padding:9px 12px}}
 @media(max-width:700px){aside{position:static;flex-direction:row;width:100%;align-items:center;justify-content:space-between;padding:10px}.taglist,.bottom button:first-child,.logo img,.logo small,aside b,nav i{display:none}nav{display:flex}.bottom{margin:0;padding:0}.bottom button{font-size:0;gap:0}aside button{font-size:13px;padding:9px}.logo{margin:0;font-size:17px}main{margin:0}header{height:72px}header .ghost{font-size:0;gap:0}.search{width:48%}.tabs button{padding:6px 9px}.content{padding-top:24px}kbd{display:none}.pairgrid{display:block}dialog{padding:18px}.flex{flex-wrap:wrap}}
+#clipGuide:not([hidden]),.clipActions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#clipGuide{background:#eef5ec;border-radius:15px;margin:22px 0;padding:20px 24px}
+#clipGuide div{flex:1;min-width:195px}#clipGuide p{font-size:13px;color:#536b5e;margin-top:5px}
+.pendingLabel{color:#915421;background:#fff3dc;border-radius:5px;padding:2px 7px}
+.clipActions{margin:14px 0 6px}.card .clipActions{border-top:1px solid var(--border);padding-top:12px;font-size:13px}
+.clipActions [hidden]{display:none}
+.card .clipActions button{padding:6px 12px;color:var(--green)}
+#clipForm .clipActions{justify-content:flex-start;gap:6px}#clipForm .clipActions button{font-size:13px;padding:7px 10px}
+.clipUrl{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:10px}
+#clipForm select{width:100%}#clipForm textarea{line-height:1.7}
+#clipForm .hint{background:#f3f6f0;color:#486558;padding:10px 14px;border-radius:8px}
+#clipForm small{margin-left:auto}
+@media(max-width:700px){aside{flex-wrap:wrap;gap:6px}nav{order:3;width:100%;overflow:auto}nav button{padding:7px;justify-content:center}}
+@media(min-width:701px) and (max-height:680px){aside{overflow:auto}.taglist{min-height:65px}.logo{margin-bottom:12px}.bottom{padding-top:8px}}

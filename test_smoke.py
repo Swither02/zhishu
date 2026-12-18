@@ -169,6 +169,13 @@ def main():
                 cert=Path(folder)/'trust.pem'
                 cert.write_bytes(root.public_bytes(Encoding.PEM))
                 session.verify=str(cert)
+                check='http://'+info['ip']+':8744'
+                setup=check+'/'+app.receiver.download+'/setup'
+                public=session.get(check+'/',timeout=5)
+                assert public.ok and app.receiver.download not in public.text and info['code'] not in public.text
+                guide=session.get(setup,timeout=5)
+                assert guide.ok and 'zhishu.cer' in guide.text and info['code'] not in guide.text
+                assert session.get(setup.replace('/setup','/zhishu.cer'),timeout=5).content==root.public_bytes(Encoding.DER)
                 assert session.get(origin+'/api/data',timeout=5).status_code==404
                 assert session.post(origin+'/upload',headers={'Origin':origin},timeout=5).status_code==401
                 print('PASS TLS and access isolation',flush=True)
@@ -184,7 +191,9 @@ def main():
                 m.on('pageerror',lambda e:errors.append(str(e)))
                 m.on('console',lambda msg:print('phone console',msg.text[:180],flush=True) if msg.type=='error' else None)
                 m.set_default_timeout(12000)
-                m.goto(origin)
+                m.goto(setup)
+                m.locator('#open').wait_for()
+                m.locator('#open').click()
                 m.locator('#offline').filter(has_text='可离线使用').wait_for()
                 assert m.locator('.brand').inner_text().strip()=='知枢'
                 manifest=session.get(origin+'/app.webmanifest',timeout=5).json()
@@ -196,6 +205,7 @@ def main():
                 m.locator('[name=code]').fill(info['code'])
                 m.locator('#pairform button').click()
                 m.get_by_text('配对成功',exact=False).wait_for()
+                assert session.get(setup.replace('/setup','/zhishu.cer'),timeout=5).status_code==404
                 ctx.set_offline(True)
                 m.reload()
                 m.locator('textarea').fill('新鲜番茄与橄榄油 https://example.org/recipe')

@@ -11,7 +11,7 @@ from ipaddress import ip_address, ip_network
 
 import psutil
 import qrcode
-from flask import Flask, request, abort, send_file, jsonify
+from flask import Flask, request, abort, send_file, jsonify, render_template
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -20,6 +20,22 @@ from cheroot.ssl.builtin import BuiltinSSLAdapter
 from zeroconf import ServiceInfo, Zeroconf, IPVersion
 
 NETS=[ip_network(n) for n in ('192.168.0.0/16','10.0.0.0/8','172.16.0.0/12')]
+
+class PhoneTLS(BuiltinSSLAdapter):
+    """Report handshake failures without saving request data or client identifiers."""
+    def wrap(self,sock):
+        peer=sock.getpeername()[0]
+        try:
+            return super().wrap(sock)
+        except Exception as error:
+            reason=getattr(error.__cause__,'reason','') or ''
+            if 'UNKNOWN_CA' in reason or 'CERTIFICATE' in reason:
+                self.report(peer,'设备未接受证书，请在手机核对证书并检查信任设置')
+            elif reason=='HTTP_REQUEST':
+                self.report(peer,'采集端口需要 https，请用第二个二维码')
+            else:
+                self.report(peer,'安全连接中断，请先检查手机证书信任设置')
+            raise
 
 def local_ips():
     addrs=[]
@@ -80,6 +96,11 @@ class Receiver:
         # Preserve tokens issued before Android pairing was introduced.
         self.tokens={'iphone':folder/'paired','android':folder/'paired-android'}
         self.ips=[]
+        self.last_contact=''
+
+    def report(self,peer,message):
+        if peer not in self.ips and any(ip_address(peer) in n for n in NETS):
+            self.last_contact=time.strftime('%H:%M:%S')+' · '+message
 
     def forget(self,platform=None):
         with self.lock:
@@ -100,6 +121,7 @@ class Receiver:
             self.ips=ips
             self.meta=certs(self.folder,ips)
             self.error=''
+            self.last_contact=''
             self.download=secrets.token_urlsafe(18)
             app=Flask('receiver',static_folder=None)
             app.config['MAX_CONTENT_LENGTH']=32*1024*1024
@@ -120,6 +142,12 @@ class Receiver:
             @app.get('/')
             @app.get('/<file>')
             def index(file='phone.html'):
+                if file=='check.png':
+                    self.report(request.remote_addr,'HTTPS 检测请求已到达')
+                    return send_file(self.folder.parent/'static'/'zhishu-180.png',
+                                     mimetype='image/png',conditional=False)
+                if file=='phone.html':
+                    self.report(request.remote_addr,'手机采集页已送达')
                 if file=='icon.png':
                     file='zhishu-192.png'
                 if file in ('zhishu-180.png','zhishu-192.png','zhishu-512.png'):
@@ -154,18 +182,41 @@ class Receiver:
                     return jsonify(id=self.save(True))
                 except ValueError as e:
                     return jsonify(error=str(e)),400
-            ca=Flask('public_cert',static_folder=None)
+            ca=Flask('public_cert',static_folder=None,template_folder=str(self.folder.parent/'templates'))
+            @ca.get('/')
+            @ca.get('/'+self.download+'/setup')
+            def check_connection():
+                if not address_ok() or request.host.split(':')[0] not in self.ips:
+                    abort(403)
+                self.report(request.remote_addr,'连接检测页已送达')
+                nonce=secrets.token_urlsafe(18)
+                host=ips[0] if ips[0] in self.meta['ips'] else self.meta['name']
+                target=f'https://{host}:8743'
+                # The public health page never gives out the QR-only certificate URL.
+                cert=None
+                if request.path!='/' and time.time()<self.until:
+                    cert='/'+self.download+'/zhishu.cer'
+                response=ca.make_response(render_template('connection.html',nonce=nonce,target=target,cert=cert))
+                response.headers.update({
+                    'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+                    'Content-Security-Policy':f"default-src 'none'; img-src {target}; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+                })
+                return response
             @ca.get('/'+self.download+'/zhishu.cer')
             def download():
                 if time.time()>self.until or not address_ok():
                     abort(404)
-                return send_file(self.folder/'phone.cer',mimetype='application/x-x509-ca-cert')
+                self.report(request.remote_addr,'已请求下载证书，仍需在手机安装并开启信任')
+                response=send_file(self.folder/'phone.cer',mimetype='application/x-x509-ca-cert',conditional=False)
+                response.headers['Cache-Control']='no-store'
+                return response
             try:
                 for port,site in [(8743,app),(8744,ca)]:
                     srv=Server(('0.0.0.0',port),site,numthreads=4,timeout=15)
                     srv.max_request_body_size=32*1024*1024
                     if port==8743:
-                        srv.ssl_adapter=BuiltinSSLAdapter(str(self.folder/'site.pem'),str(self.folder/'site.key'))
+                        srv.ssl_adapter=PhoneTLS(str(self.folder/'site.pem'),str(self.folder/'site.key'))
+                        srv.ssl_adapter.report=self.report
                     srv.prepare()
                     self.servers.append(srv)
                     threading.Thread(target=srv.serve,daemon=True).start()
@@ -199,7 +250,7 @@ class Receiver:
                     self.until=time.time()+600
                     self.code=f'{secrets.randbelow(100000000):08}'
                     self.tries=10
-                out.update(self.meta,ip=self.ips[0],code=self.code if time.time()<self.until else '',
+                out.update(self.meta,ip=self.ips[0],last_contact=self.last_contact,code=self.code if time.time()<self.until else '',
                            issuer='Shiye Offline' if self.meta['name'].startswith('shiye-') else 'Zhishu Offline',
                            backup=self.ips[0] in self.meta['ips'])
             return out
@@ -207,7 +258,7 @@ class Receiver:
     def qr(self,kind):
         if not self.servers:
             abort(404)
-        url={'cert':f'http://{self.ips[0]}:8744/{self.download}/zhishu.cer',
+        url={'cert':f'http://{self.ips[0]}:8744/{self.download}/setup',
              'site':f'https://{self.meta["name"]}:8743/',
              'ip':f'https://{self.ips[0]}:8743/'}.get(kind)
         if not url:

@@ -1,7 +1,7 @@
 <p align="center"><img src="static/zhishu.svg" width="72" height="72" alt="知枢"></p>
 <h1 align="center">知枢 · 个人外置大脑</h1>
 <p align="center">手机随手存，电脑集中管。忘了原词，也能按意思找回笔记。</p>
-<p align="center"><a href="#安装与启动">安装与启动</a> · <a href="#手机采集">手机采集</a> · <a href="#配置-ai">配置 AI</a> · <a href="使用说明.md">完整使用说明</a></p>
+<p align="center"><a href="#安装与启动">安装与启动</a> · <a href="#手机采集">手机采集</a> · <a href="#浏览器助手与待补全">浏览器助手</a> · <a href="#配置-ai">配置 AI</a> · <a href="使用说明.md">完整使用说明</a></p>
 
 知枢是运行在 Windows 电脑上的个人知识库。可以收集知乎回答、微信公众号文章、截图和自己的经验，按标签整理，用自然语言搜索。**不配置 AI 密钥也能使用收藏、OCR、语义检索和自动分类。**
 
@@ -48,7 +48,7 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -X utf8 app.py
 ```
 
-浏览器会打开 [http://127.0.0.1:8765](http://127.0.0.1:8765)。首次启动会创建空的本地数据库。使用时保留命令行窗口，退出可选「偏好设置 → 退出知枢」。下一次只需双击启动文件。
+浏览器会打开 [http://127.0.0.1:8765](http://127.0.0.1:8765)。首次启动会创建空的本地数据库。使用时保留命令行窗口。关闭网页后服务仍会运行，双击同目录的 **关闭知枢.bat** 或选「偏好设置 → 退出知枢」即可停止。再次双击启动文件可恢复服务。
 
 ## 手机采集
 
@@ -70,6 +70,23 @@ py -3.13 -m venv .venv
 <details>
 <summary>查看安卓采集页和待同步列表（模拟设备，示例资料）</summary>
 <p align="center"><img src="docs/android.png" width="330" alt="知枢安卓采集页，显示从分享菜单收到的链接、文字和两张图片"></p>
+</details>
+
+## 浏览器助手与待补全
+
+手机传来的链接缺少正文时，在电脑点 **待补全 → 打开原文**。正常登录并展开有权阅读的回答，点击工具栏的知枢图标，核对预览后点 **补全原收藏**。原笔记、标签、星标和隐私设置都会保留。也可以直接在电脑收藏新网页。
+
+1. 在电脑打开 `chrome://extensions` 或 `edge://extensions`，开启「开发者模式」。
+2. 选择「加载已解压的扩展程序」，选中项目中的 [extension 文件夹](extension)，将知枢固定到工具栏。更新代码后在扩展管理页重新加载助手，并重启知枢。
+3. 助手优先取选中文字。没有选区时尝试识别当前回答、公众号正文或普通文章。只有核对后点击保存才会写入。新建收藏默认「仅本地」。
+
+不安装扩展也能用 **待补全 → 补全正文** 粘贴文字或截图，在电脑本地识别后保存。详见[匹配规则与常见问题](使用说明.md#浏览器助手与待补全)。
+
+<details>
+<summary>查看补全预览（模拟网页和演示库）</summary>
+
+![知枢匹配到手机收藏后预览要补充的正文](docs/clip.png)
+
 </details>
 
 ## 配置 AI
@@ -105,6 +122,7 @@ try {
 | 笔记、图片、标签、索引和回顾 | 存在本机 `data/library.db`，未加密 |
 | 图片识别、本地查找、自动分类 | 使用 Windows OCR 和本地 BGE 模型，不向 AI 接口发送资料 |
 | 保存知乎、公众号链接 | 电脑尝试访问原网站获取公开正文。遇到登录或验证时，可手动补充截图或摘录 |
+| 浏览器助手 | 点击时读取当前网页标题、地址及选段或正文，在本机知枢中预览。不会导出网站 Cookie 或自动调用 AI |
 | 问 AI | 发送问题及最多 6 条匹配收藏的标题、日期和摘录，追问会带上一个问题 |
 | AI 回顾 | 发送符合范围的标题、标签、笔记、正文和图片识别文字，原始图片不发送 |
 
@@ -132,6 +150,8 @@ try {
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install playwright
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe -X utf8 test_clip.py
 .\.venv\Scripts\python.exe -X utf8 test_knowledge.py
 .\.venv\Scripts\python.exe -X utf8 test_smoke.py
 ```

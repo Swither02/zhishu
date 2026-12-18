@@ -16,7 +16,7 @@ import socket
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 from flask import Flask,request,jsonify,send_file,abort
 from waitress import create_server
 from PIL import Image, ImageOps
@@ -39,7 +39,7 @@ report_lock=threading.Lock()
 status={'busy':False,'error':''}
 stopping=threading.Event()
 FIELDS="""id,title,kind,url,source,note,tags,created,star,phone,state,images,ocr,article,
-          private,auto_tag,CASE WHEN auto_tag THEN COALESCE(topic,'') ELSE '' END AS topic"""
+          private,auto_tag,auto_title,skip_clip,CASE WHEN auto_tag THEN COALESCE(topic,'') ELSE '' END AS topic"""
 
 @contextmanager
 def db():
@@ -72,6 +72,8 @@ def init():
         """)
         c.execute("INSERT OR IGNORE INTO settings VALUES(1,'off',20,?,0,0)",(now(),))
         knowledge.schema(c)
+        if 'skip_clip' not in {r[1] for r in c.execute('PRAGMA table_info(items)')}:
+            c.execute('ALTER TABLE items ADD COLUMN skip_clip INTEGER NOT NULL DEFAULT 0')
 
 def settings():
     with db() as c:
@@ -95,6 +97,45 @@ def prepare_photo(f):
     except Exception:
         raise ValueError('无法读取这张图片，请尝试较小的 JPG、PNG 或 HEIC。') from None
 
+def web_address(url):
+    try:
+        p=urlsplit(url)
+        if (len(url)>4096 or p.scheme not in ('http','https') or not p.hostname or
+                p.username is not None or '\\' in url or re.search(r'[\x00-\x20]',url)):
+            raise ValueError()
+        _=p.port
+        return p
+    except ValueError:
+        raise ValueError('请填写有效的 http 或 https 网页地址') from None
+
+def page_key(url):
+    """Only discard share parameters on routes with a stable article identity."""
+    p=web_address(url)
+    if engine.source(url)=='知乎':
+        answer=re.fullmatch(r'/(?:question/\d+/)?answer/(\d+)/?',p.path)
+        if answer and p.hostname in ('zhihu.com','www.zhihu.com'):
+            return ('answer',answer[1])
+        if p.hostname=='zhuanlan.zhihu.com' and re.fullmatch(r'/p/\d+/?',p.path):
+            return ('post',p.path.rstrip('/'))
+    if engine.source(url)=='微信公众号':
+        if re.fullmatch(r'/s/[\w-]+',p.path):
+            return ('wechat',p.path)
+        if p.path=='/s':
+            query=parse_qs(p.query)
+            keys=('__biz','mid','idx','sn')
+            if all(len(query.get(k,[]))==1 for k in keys):
+                return ('wechat',*(query[k][0] for k in keys))
+    return ('url',url)
+
+def matching_items(c,url):
+    key=page_key(url)
+    for row in c.execute("SELECT id,url,article!='' AS filled,state FROM items WHERE url!='' ORDER BY id DESC"):
+        try:
+            if page_key(row['url'])==key:
+                yield row
+        except ValueError:
+            continue  # Old imports may contain invalid links.
+
 def save(phone=False):
     uid=request.form.get('uid') or str(uuid.uuid4())
     if not re.fullmatch('[a-zA-Z0-9-]{12,70}',uid):
@@ -113,12 +154,7 @@ def save(phone=False):
         url=m.group().rstrip('.,;)）')
         note=note.replace(url,'',1).strip()
     if url:
-        try:
-            p=urlsplit(url)
-            if len(url)>4096 or p.scheme not in ('http','https') or not p.hostname or p.username:
-                raise ValueError()
-        except ValueError:
-            raise ValueError('请填写 http 或 https 网页地址') from None
+        p=web_address(url)
     files=[f for f in request.files.getlist('images') if f.filename]
     if len(files)>6:
         raise ValueError('每条最多 6 张图片')
@@ -228,6 +264,60 @@ def data():
 def add():
     return jsonify(id=save())
 
+@app.post('/api/clip/match')
+def clip_match():
+    with db() as c:
+        return jsonify(ids=[r['id'] for r in matching_items(c,request.form.get('url',''))])
+
+@app.post('/api/clip/save')
+def clip_save():
+    form=request.form
+    url=form.get('url','').strip()
+    address=web_address(url)
+    title=form.get('title','').strip()[:160]
+    body=form.get('article','').strip()
+    if not body or len(body)>60000:
+        raise ValueError('请填写正文，最多 60000 字。')
+    with db() as c:
+        # Match again inside the transaction. A stale preview cannot replace a newer capture.
+        c.execute('BEGIN IMMEDIATE')
+        matches={str(r['id']):r for r in matching_items(c,url)}
+        target=form.get('id','')
+        if target:
+            row=matches.get(target)
+            if not row or row['filled'] or row['state']=='处理中':
+                raise ValueError('收藏已变更或正在处理，请刷新后重试。已有正文不会被覆盖。')
+            i=row['id']
+            state=' · '.join(s for s in row['state'].split(' · ') if s!='未取得网页正文')
+            c.execute("""UPDATE items SET article=?,state=?,skip_clip=0,
+                         title=CASE WHEN auto_title AND ?!='' THEN ? ELSE title END,auto_title=0
+                         WHERE id=?""",(body,state,title,title,i))
+        else:
+            if matches:
+                raise ValueError('此网页已收藏，请重新打开助手查看匹配结果。')
+            source=engine.source(url) or address.hostname
+            i=c.execute("""INSERT INTO items(uid,title,kind,url,source,note,tags,created,
+                       phone,state,images,article,auto_title,private,auto_tag)
+                       VALUES(?,?,'link',?,?,'','',?,0,'',0,?,0,?,1)""",
+                       (str(uuid.uuid4()),title or source,url,source,now(),body,form.get('private')!='0')).lastrowid
+    indexer.submit(knowledge.warm,db,i)
+    return jsonify(id=i)
+
+@app.post('/api/clip/ocr')
+def clip_ocr():
+    files=request.files.getlist('images')
+    if not 1<=len(files)<=6:
+        raise ValueError('请选择 1 至 6 张截图。')
+    try:
+        lines=[engine.ocr(prepare_photo(f)).strip() for f in files]
+    except ValueError:
+        raise
+    except Exception:
+        raise ValueError('识别失败，请检查 Windows OCR 语言包或换用清晰截图。') from None
+    if not all(lines):
+        raise ValueError('有截图未识别到文字，请分开尝试或粘贴文字。')
+    return jsonify(text='\n\n'.join(lines))
+
 @app.post('/api/items/<int:i>/<action>')
 def edit(i,action):
     with db() as c:
@@ -235,6 +325,9 @@ def edit(i,action):
             c.execute('UPDATE items SET star=1-star WHERE id=?',(i,))
         elif action=='delete':
             c.execute('DELETE FROM items WHERE id=?',(i,))
+        elif action in ('skip','restore'):
+            c.execute("UPDATE items SET skip_clip=? WHERE id=? AND url!='' AND article=''",
+                      (action=='skip',i))
         elif action=='edit':
             form=request.form
             if not form['title'].strip() or len(form['note'])>60000:

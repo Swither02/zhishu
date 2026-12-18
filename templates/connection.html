@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知枢 · 连接检测</title>
+<style nonce="{{ nonce }}">
+*{box-sizing:border-box}body{margin:0 auto;background:#f6f7f1;color:#193b31;padding:28px 20px;max-width:500px;font:16px/1.65 -apple-system,"Microsoft YaHei",sans-serif}
+h1{font-size:24px;margin:0 0 18px}h2{font-size:18px;margin:0 0 8px}p{margin:8px 0;color:#486359}
+section{background:white;border:1px solid #dce7dd;border-radius:17px;margin:16px 0;padding:20px}
+.ok{color:#11654c;font-weight:600}button,a{display:block;width:100%;font:inherit;font-weight:600;border-radius:10px;border:none;padding:11px;background:#176451;color:white;margin-top:13px;text-align:center;text-decoration:none}
+button{background:#e3eee5;color:#176451}small{font-size:14px;color:#64796c}[hidden]{display:none}
+</style></head><body>
+<h1>知枢 · 连接检测</h1>
+<div class="ok">✓ 手机已连到电脑的检测端口</div>
+<section>
+  <h2 id="status" role="status">正在检测 HTTPS 连接…</h2>
+  <p id="message">请稍等几秒钟。</p>
+  <a href="{{ target }}/" id="open" hidden>打开知枢采集页</a>
+  <button id="retry" hidden>重新检测</button>
+</section>
+<section id="guide">
+  <h2>检查 iPhone 证书</h2>
+  <p>打开「设置 → 通用 → 关于本机 → 证书信任设置」。找到与电脑配对页一致的证书，确认已核对指纹后开启信任。</p>
+  <p>没有找到？先到「设置 → 通用 → VPN 与设备管理」检查是否有待安装的描述文件。安装前请与电脑上显示的 SHA-256 指纹逐字比对。</p>
+  {% if cert %}
+  <a href="{{ cert }}">下载本机证书</a>
+  <p>安卓请在系统设置中搜索「安装证书」。完成后返回本页重新检测。</p>
+  {% else %}
+  <p>需要下载证书时，在电脑「手机采集」里刷新配对码，再扫第一个二维码。</p>
+  {% endif %}
+</section>
+<small>本页只做网络检测。请勿在这里输入配对码或上传资料，也不要绕过浏览器的安全警告。</small>
+<script nonce="{{ nonce }}">
+const el=id=>document.getElementById(id);
+function probe(){
+  const image=new Image();
+  let finished=false;
+  const timer=setTimeout(()=>finish(false),8000);
+  function finish(ok){
+    if(finished)return;
+    finished=true;clearTimeout(timer);
+    el('status').textContent=ok?'✓ 安全连接正常':'尚未建立安全连接';
+    el('message').textContent=ok?'打开采集页后，在 Safari 中点分享，添加到主屏幕。请从主屏幕打开并配对。':'请检查证书是否已安装并受信任。若已信任，检查手机 VPN 或代理是否允许局域网连接。';
+    el('guide').hidden=ok;el('open').hidden=!ok;el('retry').hidden=ok;
+  }
+  image.onload=()=>finish(true);image.onerror=()=>finish(false);
+  image.src='{{ target }}/check.png?t='+Date.now();
+}
+el('retry').onclick=()=>location.reload();
+probe();
+</script></body></html>

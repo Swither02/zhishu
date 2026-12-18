@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "知枢浏览器助手",
+  "version": "1.0.0",
+  "description": "点击后将当前网页的正文或选中文字送到本机知枢，预览后补全原收藏或另存新网页。",
+  "icons": {"128": "icon.png"},
+  "action": {"default_title": "用知枢收藏或补全正文", "default_icon": "icon.png"},
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {"service_worker": "worker.js"}
+}
